@@ -12,11 +12,11 @@ OutFile "..\dist\Riff-Setup-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Riff"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "2.2.0.0"
+VIProductVersion "2.3.0.0"
 VIAddVersionKey "ProductName" "Riff"
 VIAddVersionKey "FileDescription" "Installation de Riff"
 VIAddVersionKey "LegalCopyright" "Riff"
-VIAddVersionKey "FileVersion" "2.2.0"
+VIAddVersionKey "FileVersion" "2.3.0"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -44,7 +44,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Riff.lnk" "$INSTDIR\Riff.exe"
   WriteRegStr HKCU "${APPKEY}" "DisplayName" "Riff"
-  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "2.2.0"
+  WriteRegStr HKCU "${APPKEY}" "DisplayVersion" "2.3.0"
   WriteRegStr HKCU "${APPKEY}" "DisplayIcon" "$INSTDIR\Riff.exe"
   WriteRegStr HKCU "${APPKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APPKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

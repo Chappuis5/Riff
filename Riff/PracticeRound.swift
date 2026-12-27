@@ -39,6 +39,9 @@ struct PracticeRound: View {
         )
         .lineLimit(2).minimumScaleFactor(0.82)
         if drill.play {
+          if course.progress.level > 0 && !course.covered && course.feedback == nil {
+            Text(drill.tip).font(.label(14)).foregroundStyle(Color.dim).lineLimit(2)
+          }
           if let keys = drill.keys { pianoArea(keys) } else { playArea }
         } else {
           quiz
@@ -75,7 +78,7 @@ struct PracticeRound: View {
               pending ? accent : done ? Color.mintTone.opacity(0.12) : Color.raised,
               in: RoundedRectangle(cornerRadius: 9)
             )
-            .accessibilityLabel(note.description)
+            .accessibilityLabel(course.covered && !done ? "Note à retrouver" : note.description)
         }
         Spacer(minLength: 0)
         listenButton
@@ -318,7 +321,7 @@ struct PracticeRound: View {
               ? "Essaie sans les notes. Si tu demandes de l’aide, l’exercice reviendra en révision."
               : drill.readStaff == true
                 ? "Retrouve les hauteurs sur le clavier. La portée du haut se lit en clé de sol, celle du bas en clé de fa."
-                : drill.play && drill.keys != nil
+                : drill.play && (drill.keys != nil || course.progress.level > 0)
                   ? drill.tip
                   : drill.play
                     ? "Tu peux aussi jouer sur ta guitare. Avec le micro, joue une seule note à la fois et laisse un petit silence entre deux attaques."
@@ -391,7 +394,7 @@ struct PracticeFinish: View {
           Button {
             c.begin(next)
           } label: {
-            Label("Leçon suivante", systemImage: "arrow.right").actionLabel(primary: true)
+            Label(stats.levelPath.contains(next) ? "Leçon suivante" : "Niveau suivant", systemImage: "arrow.right").actionLabel(primary: true)
           }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
         } else {
           Button {

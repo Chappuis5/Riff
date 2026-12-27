@@ -93,8 +93,8 @@ final class PracticeTests: XCTestCase {
       XCTAssertNotNil(c.result)
     }
     let final = Practice(defaults: db)
-    XCTAssertEqual(final.progress.completed.count, 18)
-    XCTAssertEqual(final.progress.xp, 185)
+    XCTAssertEqual(final.progress.completed.count, 42)
+    XCTAssertEqual(final.progress.xp, 425)
     XCTAssertNil(final.progress.next)
     XCTAssertTrue(final.progress.saved.isEmpty)
   }

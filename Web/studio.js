@@ -66,17 +66,47 @@ function pianoDrill(q,hidden,covered) {
   out+=board(hint||answer&&!answer.correct?target:q.together?played:played.slice(-1),!hidden);
   return out+'<p>'+(hidden?'Retrouve les notes sans les étiquettes.':h(q.tip))+'</p><small>Sur AZERTY, A joue le do central. Le pouce vaut 1. '+(q.together?'Joue les touches ensemble ou une à une.':'')+'</small>';
 }
-function rhythm(index,result=''){
+// Scheduling and scoring share the Web Audio clock. The display is never used as a clock.
+function pulseTrial(p,bpm){
+  const beat=60/bpm, unit=beat/p.divisions, size=p.beats*p.divisions;
+  const slots=[...p.slots,...p.slots.map(x=>x+size)], hits=new Map();
+  const window=Math.min(p.required>=95 ? .050 : p.required===90 ? .085 : .145,unit*.46);
+  let extra=0;
+  function strike(t){
+    if(t< -unit/2||t>=2*p.beats*beat)return;
+    const slot=slots.reduce((a,b)=>Math.abs(a*unit-t)<=Math.abs(b*unit-t)?a:b);
+    const delta=t-slot*unit;
+    if(Math.abs(delta)>=unit/2||hits.has(slot)){extra++;return}
+    hits.set(slot,delta);return slot;
+  }
+  const ok=slot=>Math.abs(hits.get(slot))<=window;
+  function result(rec){
+    const count=slots.filter(ok).length, percent=Math.floor(100*count/(slots.length+extra));
+    const wins=(rec.next===bpm?rec.consecutive:0)+1;
+    const up=percent>=p.required&&wins>=2;
+    const timing={next:Math.max(40,Math.min(200,bpm+(up?5:percent<70?-5:0))),last:percent,
+      best:up?Math.max(bpm,rec.best):rec.best,consecutive:up||percent<p.required?0:wins};
+    const deltas=[...hits.values()];
+    const average=deltas.length?Math.round(deltas.reduce((a,b)=>a+Math.abs(b),0)*1000/deltas.length):null;
+    const bias=deltas.length?Math.round(deltas.reduce((a,b)=>a+b,0)*1000/deltas.length):null;
+    return {count,percent,extra,average,bias,up,timing};
+  }
+  return {beat,unit,slots,size,ok,strike,result,window};
+}
+function rhythm(index,result='',tempo){
   screen('pulse');
   const p=catalog.patterns[index],rec=db.timing[index]||{next:60,best:0,consecutive:0};
-  const slots=[...p.slots,...p.slots.map(x=>x+8)];
+  const {slots,size}=pulseTrial(p,rec.next);
+  const target=catalog.tempoGoals[db.level].find(g=>g.index===index);
+  const label=i=>i%p.divisions===0?Math.floor(i%size/p.divisions)+1:
+    ({2:['','et'],3:['','tri','let'],4:['','e','et','a'],5:['','2','3','4','5']})[p.divisions][i%p.divisions];
   view.innerHTML='<div class="row headline"><button class="flat" id="exit">‹ Mon parcours</button><label>Défi rythme</label></div>'+
-    '<section class="scene box"><div class="row"><h1>'+p.name+'</h1><select id="pattern" aria-label="Figure">'+catalog.patterns.map((v,i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+v.name+'</option>').join('')+'</select></div>'+
-    '<div class="row"><p>'+p.cue+'</p><select aria-label="Tempo" id="bpm">'+Array.from({length:17},(_,j)=>40+5*j).map(x=>'<option value="'+x+'" '+(x===rec.next?'selected':'')+'>'+x+' BPM</option>').join('')+'</select></div>'+
-    '<div class="pulsegrid">'+Array.from({length:16},(_,i)=>'<div id="slot'+i+'">'+(i%2?'et':(i%8)/2+1)+'<br>'+(slots.includes(i)?'●':'–')+'</div>').join('')+'</div>'+
+    '<section class="scene box"><div class="row"><h1>'+h(p.name)+'</h1><select id="pattern" aria-label="Figure">'+catalog.patterns.map((v,i)=>'<option value="'+i+'" '+(index===i?'selected':'')+'>'+h(v.name)+'</option>').join('')+'</select></div>'+
+    '<div class="row"><p>'+h(p.cue)+'</p><select aria-label="Tempo" id="bpm">'+Array.from({length:33},(_,j)=>40+5*j).map(x=>'<option value="'+x+'" '+(x===(tempo??rec.next)?'selected':'')+'>'+x+' BPM</option>').join('')+'</select></div>'+
+    '<div class="pulsegrid" style="--slots:'+size+'">'+Array.from({length:size*2},(_,i)=>'<div id="slot'+i+'">'+label(i)+'<br>'+(slots.includes(i)?'●':'–')+'</div>').join('')+'</div>'+
     '<h2 id="report" class="accent" aria-live="polite">'+(result||'Attends les 4 clics puis joue chaque point.')+'</h2><button id="tap" disabled>Tape ici ou appuie sur Espace</button>'+
     '<div class="row"><span class="dim">Record · '+(rec.best?rec.best+' BPM':'à établir')+'</span><div class="row"><button id="demo">Écouter le modèle</button><button class="primary" id="start">Commencer</button></div></div>'+
-    '<small>Deux passages à 85 % ou plus au même tempo valident le record. Sous 70 %, le prochain essai ralentit.</small></section>';
+    '<small>'+(target?'Objectif du niveau · '+target.bpm+' BPM. ':'')+'Deux passages à '+p.required+' % ou plus au même tempo valident le record. Sous 70 %, le prochain essai ralentit.</small></section>';
   $('exit').onclick=home;
   $('pattern').onchange=e=>rhythm(Number(e.target.value));
   $('demo').onclick=()=>run(true);
@@ -84,54 +114,49 @@ function rhythm(index,result=''){
   function run(demo){
     stop();
     ctx??=new AudioContext();if(ctx.state!=='running')ctx.resume();
-    const bpm=Number($('bpm').value),beat=60/bpm;
+    const bpm=Number($('bpm').value), trial=pulseTrial(p,bpm), {beat,unit}=trial;
     const start=ctx.currentTime+.12+beat*4;
-    const hits=new Map();
-    let extra=0;
     $('pattern').disabled=$('bpm').disabled=$('demo').disabled=true;
-    $('start').textContent='Arrêter';$('start').onclick=()=>rhythm(index);
-    for(let i=-4;i<8;i++){
+    $('start').textContent='Arrêter';$('start').onclick=()=>rhythm(index,'',bpm);
+    for(let i=-4;i<p.beats*(p.gap?1:2);i++){
       const osc=ctx.createOscillator(),gain=ctx.createGain(),t=start+i*beat;
-      osc.frequency.value=i%4?1040:1520;
+      osc.frequency.value=(i===-4||i>=0&&i%p.beats===0)?1520:1040;
       gain.gain.setValueAtTime(.17,t);
       gain.gain.exponentialRampToValueAtTime(.0001,t+.055);
       osc.connect(gain).connect(ctx.destination);osc.start(t);osc.stop(t+.06);voices.push(osc);
       if(i<0)timers.push(setTimeout(()=>$('report').textContent='Décompte · '+(5+i),1000*(t-ctx.currentTime)));
     }
-    for(let i=0;i<16;i++){
-      const delay=start+beat*i/2-ctx.currentTime;
-      if(demo&&slots.includes(i))sound(piano()?60:40,delay,beat*.4,.66);
+    for(let i=0;i<2*size;i++){
+      const delay=start+unit*i-ctx.currentTime;
+      const tile=$('slot'+i);
+      tile.classList.remove('good','bad');
+      if(demo&&slots.includes(i))sound(piano()?60:40,delay,unit*.8,.66);
       timers.push(setTimeout(()=>{
         $('slot'+(i-1))?.classList.remove('current');
-        $('slot'+i).classList.add('current');
-        $('report').textContent=demo?'Écoute':'À toi !';
+        // In the gap bar both click and visual metronome disappear.
+        if(!p.gap||i<size||demo)tile.classList.add('current');
+        $('report').textContent=demo?'Écoute':p.gap&&i>=size?'Garde la pulsation':'À toi !';
       },1000*delay));
     }
     if(!demo){
       $('tap').disabled=false;
       beatEvent=()=>{
-        const t=ctx.currentTime-start;
-        if(t < -beat/4 || t>=8*beat)return;
-        const slot=slots.reduce((a,b)=>Math.abs(a*beat/2-t)<=Math.abs(b*beat/2-t)?a:b);
-        const delta=t-slot*beat/2;
-        if(Math.abs(delta)>=beat/4||hits.has(slot)){extra++;return}
-        hits.set(slot,delta);
-        $('slot'+slot).classList.add(Math.abs(delta)<=Math.min(.145,beat*.23)?'good':'bad');
+        const slot=trial.strike(ctx.currentTime-start);
+        if(slot!=null&&(!p.gap||slot<size))$('slot'+slot).classList.add(trial.ok(slot)?'good':'bad');
       };
       $('tap').onpointerdown=beatEvent;
       $('tap').onclick=e=>{if(e.detail===0)beatEvent?.()};
     }
     timers.push(setTimeout(()=>{
-      if(demo){rhythm(index);return}
-      const count=[...hits.values()].filter(x=>Math.abs(x)<=Math.min(.145,beat*.23)).length;
-      const percent=Math.floor(100*count/(slots.length+extra));
-      const wins=(rec.next===bpm?rec.consecutive:0)+1;
-      const up=percent>=85&&wins>=2;
-      db.timing[index]={next:Math.max(40,Math.min(120,bpm+(up?5:percent<70?-5:0))),last:percent,
-        best:up?Math.max(bpm,rec.best):rec.best,consecutive:up||percent<85?0:wins};
-      save();
-      rhythm(index,percent+' % · '+count+'/'+slots.length+' en place · '+extra+' en trop · '+bpm+' BPM');
-      for(const slot of slots)$('slot'+slot).classList.add(Math.abs(hits.get(slot))<=Math.min(.145,beat*.23)?'good':'bad');
-    },1000*(start+beat*8-ctx.currentTime)));
+      if(demo){rhythm(index,'',bpm);return}
+      const {count,percent,extra,average,bias,up,timing}=trial.result(rec);
+      db.timing[index]=timing;save();
+      let summary=percent+' % · '+count+'/'+slots.length+' en place · '+extra+' en trop · '+bpm+' BPM';
+      if(average!=null)summary+='<br>Écart moyen '+average+' ms'+(Math.abs(bias)>15?' · '+Math.abs(bias)+' ms '+(bias>0?'en retard':'en avance'):'');
+      if(up)summary+='<br>Tempo validé !';
+      else if(timing.consecutive)summary+='<br>Encore un passage au même tempo.';
+      rhythm(index,summary);
+      for(const slot of slots)$('slot'+slot).classList.add(trial.ok(slot)?'good':'bad');
+    },1000*(start+beat*p.beats*2-ctx.currentTime)));
   }
 }

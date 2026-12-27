@@ -20,6 +20,7 @@ struct PulseRoom: View {
   var playing: Bool { clock != nil || waiting }
   var record: TempoRecord { course.progress.timing?[index] ?? TempoRecord() }
   var pattern: PulsePattern { PulsePattern.all[index] }
+  var silentBar: Bool { pattern.gap && !preview && slot >= pattern.size }
   var reference: Int { course.instrument == .piano ? 60 : 40 }
   var instrumentNote: String { reference == 60 ? "do central" : "mi grave à vide" }
   var tint: Color { Color(0xB9AAFF) }
@@ -35,19 +36,19 @@ struct PulseRoom: View {
         Picker("Figure", selection: $index) {
           ForEach(PulsePattern.all.indices, id: \.self) { i in Text(PulsePattern.all[i].name).tag(i)
           }
-        }.labelsHidden().pickerStyle(.segmented).frame(width: 394).disabled(playing)
+        }.labelsHidden().pickerStyle(.menu).frame(width: 250).disabled(playing)
       }
       HStack {
         Text(pattern.cue).font(.label(17, .semibold))
         Spacer()
         Text("Record · " + (record.best > 0 ? "\(record.best) BPM" : "à établir")).foregroundStyle(
           Color.mintTone)
-        Stepper("\(bpm) BPM", value: $bpm, in: 40...120, step: 5).fixedSize().padding(.leading, 16)
+        Stepper("\(bpm) BPM", value: $bpm, in: 40...200, step: 5).fixedSize().padding(.leading, 16)
           .disabled(playing)
       }
       HStack(spacing: 12) {
-        ForEach(0..<4, id: \.self) { n in
-          let current = playing && (slot + 8) / 2 % 4 == n
+        ForEach(0..<(slot < 0 ? 4 : pattern.beats), id: \.self) { n in
+          let current = playing && !silentBar && (slot < 0 ? (4 * pattern.divisions + slot) / pattern.divisions : slot / pattern.divisions % pattern.beats) == n
           Text("\(n+1)").font(.digits(18, .bold))
             .frame(width: 44, height: 44).foregroundStyle(current ? Color.base : Color.dim)
             .background(current ? tint : .raised, in: Circle())
@@ -62,8 +63,8 @@ struct PulseRoom: View {
       }
       VStack(spacing: 9) {
         ForEach(0..<2, id: \.self) { bar in
-          HStack(spacing: 9) {
-            ForEach(0..<8, id: \.self) { n in tile(bar * 8 + n) }
+          HStack(spacing: pattern.size > 12 ? 4 : 9) {
+            ForEach(0..<pattern.size, id: \.self) { n in tile(bar * pattern.size + n) }
           }
         }
       }
@@ -74,7 +75,7 @@ struct PulseRoom: View {
             .foregroundStyle(tint)
           VStack(alignment: .leading, spacing: 5) {
             Text(
-              "\(score.correct) / \(pattern.targets.count) en place · \(score.extra) en trop · \(score.bpm) BPM"
+              "\(score.correct) / \(pattern.targets.count) en place · \(score.extra) en trop · \(score.bpm) BPM · écart moyen \(score.meanErrorMS.map { "\($0) ms" } ?? "—")"
             )
             .font(.label(16, .bold))
             Text(advice(score)).foregroundStyle(Color.dim).font(.label(14))
@@ -128,7 +129,7 @@ struct PulseRoom: View {
         problem
           ?? (mic
             ? "Au casque, joue le \(instrumentNote) à chaque point. Détache bien les attaques. La latence du micro peut décaler le bilan."
-            : "Joue chaque point après le décompte. Les tirets restent silencieux. Deux scores d’au moins 85 % au même tempo valident le record.")
+            : "Joue chaque point après le décompte. Les tirets restent silencieux. Deux scores d’au moins \(pattern.required) % au même tempo valident le record.")
       )
       .font(.label(13)).foregroundStyle(problem == nil ? Color.dim : Color.peach)
       .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -137,7 +138,7 @@ struct PulseRoom: View {
         KeyCapture(tapOnly: true) { _, velocity in if velocity > 0 && !mic { strike() } }.frame(
           width: 0, height: 0)
       )
-      .onAppear { bpm = record.next }
+      .onAppear { index = course.progress.nextTempo.index; bpm = record.next }
       .onChange(of: index) {
         bpm = record.next
         finished = false
@@ -150,15 +151,15 @@ struct PulseRoom: View {
       ) { _ in stop() }
   }
   private func tile(_ n: Int) -> some View {
-    let target = pattern.slots.contains(n % 8)
-    let active = playing && slot == n
-    let hit = score?.errors[n]
-    let missed = target && !preview && (finished || playing && slot > n + 1)
+    let target = pattern.slots.contains(n % pattern.size)
+    let active = playing && !silentBar && slot == n
+    let hit = silentBar && n >= pattern.size ? nil : score?.errors[n]
+    let missed = target && !preview && (finished || playing && !silentBar && slot > n + 1)
     let done = hit.map { abs($0) <= (score?.window ?? 0) } ?? false
     let color: Color =
       done ? .mintTone : missed || hit != nil ? .peach : active ? tint : target ? .ink : .dim
     return VStack(spacing: 5) {
-      Text(n % 2 == 0 ? String((n % 8) / 2 + 1) : "et").font(.digits(13, .bold))
+      Text(n % pattern.divisions == 0 ? String((n % pattern.size) / pattern.divisions + 1) : pattern.labels[n % pattern.divisions]).font(.digits(13, .bold))
       Image(
         systemName: (!target
           ? "minus" : done ? "checkmark.circle.fill" : missed ? "xmark.circle" : "circle.fill")
@@ -172,12 +173,15 @@ struct PulseRoom: View {
     guard let ms = result.offsetMS else {
       return "Écoute le modèle puis entre après les quatre clics."
     }
+    if result.percent >= pattern.required && record.consecutive == 0 {
+      return "Tempo validé. Essaie la prochaine vitesse."
+    }
     if result.extra > 0 { return "Laisse les tirets silencieux. Évite les doubles attaques." }
     if abs(ms) > 40 {
       return
         "En moyenne, \(abs(ms)) ms \(ms < 0 ? "en avance":"en retard"). \(ms < 0 ? "Attends le clic.":"Anticipe le geste.")"
     }
-    if result.percent < 85 { return "Compte « 1 et 2 et 3 et 4 et » pour stabiliser les espaces." }
+    if result.percent < pattern.required { return "Ralentis et reprends les cases orange. Objectif · \(pattern.required) %." }
     return record.consecutive == 1
       ? "Encore un passage à ce tempo pour le valider."
       : "Tempo validé. Essaie la prochaine vitesse."
@@ -220,8 +224,11 @@ struct PulseRoom: View {
         }
         guard id == activeID else { return }
         let unit = Phrase.rate * 60 / Double(bpm)
-        var out = [Float](repeating: 0, count: Int(unit * 12) + 8000)
-        for i in 0..<12 { Pluck.click(&out, start: Int(Double(i) * unit), accent: i % 4 == 0) }
+        var out = [Float](repeating: 0, count: Int(unit * Double(4 + 2 * pattern.beats)) + 8000)
+        let ticks = 4 + pattern.beats * (pattern.gap ? 1 : 2)
+        for i in 0..<ticks {
+          Pluck.click(&out, start: Int(Double(i) * unit), accent: i == 0 || (i - 4) % pattern.beats == 0)
+        }
         if demo {
           let t = Tone(string: 5, fret: 0)
           let sample =
@@ -230,8 +237,8 @@ struct PulseRoom: View {
             : course.instrument == .acoustic
               ? Acoustic.preview(Hit(tick: 0, tone: t)) : Electric.fret(t)
           for n in pattern.targets {
-            let start = Int((4 + Double(n) * 0.5) * unit)
-            let count = min(sample.count, Int(unit * 0.4))
+            let start = Int((4 + Double(n) / Double(pattern.divisions)) * unit)
+            let count = min(sample.count, Int(unit * 0.8 / Double(pattern.divisions)))
             for i in 0..<count { out[start + i] += sample[i] * min(1, Float(count - 1 - i) / 1200) }
           }
         }
@@ -240,9 +247,9 @@ struct PulseRoom: View {
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { _ in
           MainActor.assumeIsolated {
             guard id == activeID, let elapsed = playback.elapsed else { return }
-            let n = max(-8, Int(floor(elapsed * Double(bpm) / 30)) - 8)
+            let n = Int(floor((elapsed * Double(bpm) / 60 - 4) * Double(pattern.divisions)))
             if n != slot { slot = n }
-            if n >= 16 {
+            if n >= 2 * pattern.size {
               stop()
               if !demo, let result = score {
                 course.logTiming(result, index: index)

@@ -33,14 +33,52 @@ function check(){
       assert(Math.abs(detected-midi)<.15,'Pitch '+midi+' at '+rate+' = '+detected);
     }
   }
+  for(const p of catalog.patterns){
+    for(const bpm of [40,75,120,200]){
+      const trial=pulseTrial(p,bpm);
+      for(const slot of trial.slots)trial.strike(trial.unit*slot);
+      const first=trial.result({next:bpm,best:0,consecutive:0});
+      assert.equal(first.percent,100);
+      assert.equal(first.timing.consecutive,1);
+      const second=trial.result(first.timing);
+      assert.equal(second.timing.best,bpm);
+      assert.equal(second.timing.next,Math.min(200,bpm+5));
+      for(const slot of trial.slots)trial.strike(trial.unit*slot);
+      assert.equal(trial.result(second.timing).percent,50);
+    }
+  }
   for(const name of ['electric','acoustic','piano']){
     setInstrument(name);home();
     assert.equal(next().id,0);
+    for(let i=0;i<catalog.levels.length;i++){
+      db.level=i;
+      const id=next().id;
+      assert.equal(id,plan.path[catalog.levelStarts[i]]);
+      assert.equal(plan.lessons[id].requires,undefined);
+      assert.equal(startChapter(),catalog.levelStarts[i]/4);
+      assert.equal(db.done.length,0);
+    }
+    for(const id of plan.path.slice(catalog.levelStarts[1])){
+      const ids=plan.lessons[id].ids;
+      const a=newRun(id,ids),b=newRun(id,ids);
+      for(const key of [ids[1],ids[3]]){
+        assert.notEqual(a.variants[key],b.variants[key]);
+        round={...a,ids:[key]};
+        const q=currentDrill();
+        round=JSON.parse(JSON.stringify(round));
+        assert.equal(q,currentDrill());
+        round={...b,ids:[key]};
+        const other=currentDrill();
+        if(q.answers.length)assert.notEqual(q.answers[0],other.answers[0]);
+        else assert.notDeepEqual(q.keys??q.notes.map(at),other.keys??other.notes.map(at));
+      }
+    }
+    db.level=0;
     for(const id of [...plan.path,plan.workshop]){
       begin(id);
       assert.equal(scene,'lesson');
       for(let n=0;n<4;n++){
-        const d=D.get(round.ids[0]);
+        const d=currentDrill();
         if(!d.answers.length&&!d.together){
           for(const pitch of (d.keys??d.notes.map(at)))hearNote(pitch);
           assert.equal(answer.correct,true);
@@ -53,8 +91,9 @@ function check(){
       $('exit').onclick();
     }
     assert.equal(next(),undefined);
-    assert.equal(db.daily[day()],17*catalog.newXP);
+    assert.equal(db.clean.length,41);
+    assert.equal(db.daily[day()],41*catalog.newXP);
   }
   assert.equal(Object.keys(JSON.parse(localStorage.getItem(storageKey)).profiles).length,3);
 }
-console.log('OK: 3 tracks, 204 drills, persistence, import, tuning and pitch recognition.');
+console.log('OK: 3 tracks, 492 drills, 12 rhythmic patterns, persistence, import, tuning and pitch recognition.');

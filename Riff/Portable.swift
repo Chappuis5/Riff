@@ -53,6 +53,9 @@ struct PortableCatalog: Encodable {
   let newXP = PracticeRules.newXP
   let reviewXP = PracticeRules.reviewXP
   let goals = PracticeRules.goals
+  let levels = StudyPlan.levelNames
+  let tempoGoals = TempoGoal.levels
+  let levelStarts = StudyPlan.levelStarts
   let intervals = PracticeRules.intervals
   let patterns = PulsePattern.all
   let shortcuts = PianoKey.shortcuts

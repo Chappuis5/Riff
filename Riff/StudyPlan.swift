@@ -26,6 +26,9 @@ enum StudyInstrument: String, Codable, CaseIterable {
 }
 
 struct StudyPlan {
+  // Lesson IDs stay stable. The workshop is outside the numbered path.
+  static let levelNames = ["Fondations", "Intermédiaire", "Avancé", "Expert"]
+  static let levelStarts = [0, 16, 24, 32]
   let chapters: [String]
   let path: [Int]
   let lessons: [StudyLesson]
@@ -36,7 +39,7 @@ struct StudyPlan {
     chapters: [
       "Le clavier et les doigts", "Jouer des deux mains", "Lire et harmoniser", "Vers les morceaux",
     ],
-    path: Array(0..<16), lessons: PianoCourse.lessons, workshop: 16)
+    path: Array(0..<16), lessons: PianoCourse.lessons, workshop: 16).extended(for: .piano)
 
   // Keep v2 guitar identifiers stable when inserting the new technique chapter.
   private static func guitar(_ instrument: StudyInstrument) -> StudyPlan {
@@ -45,7 +48,20 @@ struct StudyPlan {
     chapters.insert(acoustic ? "Jouer aux doigts" : "Maîtriser le médiator", at: 1)
     return StudyPlan(
       chapters: chapters, path: [0, 1, 2, 3, 14, 15, 16, 17, 4, 5, 6, 7, 8, 9, 10, 11],
-      lessons: Curriculum.all + (acoustic ? nylon : electricGuitar), workshop: acoustic ? 12 : 13)
+      lessons: Curriculum.all + (acoustic ? nylon : electricGuitar), workshop: acoustic ? 12 : 13).extended(for: instrument)
+  }
+  private func extended(for instrument: StudyInstrument) -> StudyPlan {
+    let extra = AdvancedCourse.lessons(instrument)
+    return StudyPlan(chapters: chapters + AdvancedCourse.chapters(instrument),
+                     path: path + Array(lessons.count..<(lessons.count + extra.count)),
+                     lessons: lessons + extra, workshop: workshop)
+  }
+  func level(at position: Int) -> Int {
+    Self.levelStarts.lastIndex(where: { $0 <= position }) ?? 0
+  }
+  func range(_ level: Int) -> Range<Int> {
+    let i = Self.levelNames.indices.contains(level) ? level : 0
+    return Self.levelStarts[i]..<(i + 1 == Self.levelNames.count ? path.count : Self.levelStarts[i + 1])
   }
   func ids(_ lesson: Int) -> [Int] { lessons[lesson].drills.indices.map { lesson * 10 + $0 } }
   func valid(_ id: Int) -> Bool {
@@ -55,7 +71,7 @@ struct StudyPlan {
   func drill(_ id: Int) -> Drill { lessons[id / 10].drills[id % 10] }
   func prerequisite(_ lesson: Int) -> Int? {
     guard let i = path.firstIndex(of: lesson), i > 0 else { return nil }
-    return path[i - 1]
+    return i >= Self.levelStarts[1] ? nil : path[i - 1]
   }
 
   private static func t(_ string: Int, _ fret: Int = 0) -> Tone { Tone(string: string, fret: fret) }

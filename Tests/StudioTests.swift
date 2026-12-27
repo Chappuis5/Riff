@@ -8,7 +8,7 @@ final class StudioTests: XCTestCase {
     let catalog = PortableCatalog()
     for i in StudyInstrument.allCases {
       let plan = i.plan
-      XCTAssertEqual(plan.path.count, 16)
+      XCTAssertEqual(plan.path.count, 40)
       XCTAssertEqual(plan.chapters.count * 4, plan.path.count)
       XCTAssertEqual(Set(plan.path).count, plan.path.count)
       XCTAssertEqual(catalog.plans[i.rawValue]?.path, plan.path)
@@ -78,14 +78,14 @@ final class StudioTests: XCTestCase {
         XCTAssertNotNil(c.result)
       }
       XCTAssertNil(c.progress.next)
-      XCTAssertEqual(c.progress.xp, 170)
-      XCTAssertEqual(c.progress.memory?.count, 68)
+      XCTAssertEqual(c.progress.xp, 410)
+      XCTAssertEqual(c.progress.memory?.count, 164)
     }
     let fresh = Practice(defaults: db)
     for i in StudyInstrument.allCases {
       fresh.select(i)
-      XCTAssertEqual(fresh.progress.completed.count, 17)
-      XCTAssertEqual(fresh.progress.xp, 170)
+      XCTAssertEqual(fresh.progress.completed.count, 41)
+      XCTAssertEqual(fresh.progress.xp, 410)
     }
   }
 
@@ -184,7 +184,7 @@ final class StudioTests: XCTestCase {
     for p in PulsePattern.all {
       var score = PulseScore(pattern: p, bpm: 75)
       score.strike(-1)
-      for n in p.targets { score.strike(Double(n) * 0.4 + 0.03) }
+      for n in p.targets { score.strike(Double(n) * score.unit + 0.03) }
       XCTAssertEqual(score.percent, 100)
       XCTAssertEqual(score.offsetMS, 30)
       var record = TempoRecord()
@@ -193,7 +193,7 @@ final class StudioTests: XCTestCase {
       record.apply(score)
       XCTAssertEqual(record.next, 80)
       XCTAssertEqual(record.best, 75)
-      for n in p.targets { score.strike(Double(n) * 0.4 + 0.02) }
+      for n in p.targets { score.strike(Double(n) * score.unit + 0.02) }
       XCTAssertEqual(score.percent, 50)
       record.apply(score)
       XCTAssertEqual(record.next, 70)
@@ -205,6 +205,108 @@ final class StudioTests: XCTestCase {
     score.strike(2.5)
     XCTAssertEqual(score.correct, 1)
     XCTAssertEqual(score.extra, 1)
+  }
+
+  @MainActor
+  func testDirectExpertAccessAndMemory() throws {
+    let suite = UUID().uuidString
+    let db = UserDefaults(suiteName: suite)!
+    defer { db.removePersistentDomain(forName: suite) }
+    let practice = Practice(defaults: db)
+    for instrument in StudyInstrument.allCases {
+      practice.select(instrument)
+      let plan = practice.plan
+      for start in StudyPlan.levelStarts {
+        XCTAssertNil(plan.prerequisite(plan.path[start]))
+        XCTAssertTrue(practice.progress.unlocked(plan.path[start]))
+      }
+      practice.selectLevel(3)
+      XCTAssertEqual(practice.chapter, 8)
+      XCTAssertTrue(practice.progress.completed.isEmpty)
+      let id = try XCTUnwrap(practice.progress.next)
+      XCTAssertEqual(id, plan.path[32])
+      practice.begin(id)
+      XCTAssertEqual(practice.run?.lesson, id)
+      XCTAssertTrue(practice.progress.unlocked(plan.path[39]))
+      XCTAssertFalse(practice.progress.unlocked(plan.path[1]))
+      let fresh = Practice(defaults: db)
+      XCTAssertEqual(fresh.progress.level, 3)
+      XCTAssertEqual(fresh.progress.xp, 0)
+      for n in plan.path.dropFirst(16) {
+        let q = plan.lessons[n].drills
+        XCTAssertTrue(q[1].byEar)
+        XCTAssertTrue(q[3].play)
+        XCTAssertNotEqual(q[2].pitches, q[3].pitches)
+        XCTAssertTrue(q[3].pitches.allSatisfy { (40...76).contains($0) })
+      }
+    }
+  }
+
+  func testEarTrainingChangesBetweenSessionsOnly() throws {
+    for instrument in StudyInstrument.allCases {
+      var progress = PracticeProgress()
+      progress.instrument = instrument
+      let plan = progress.plan
+      for lesson in plan.path.dropFirst(16) {
+        let ids = plan.ids(lesson)
+        let first = progress.newRun(lesson, ids: ids)
+        let restored = try JSONDecoder().decode(LessonRun.self, from: JSONEncoder().encode(first))
+        XCTAssertEqual(first, restored)
+        let second = progress.newRun(lesson, ids: ids)
+        for id in [ids[1], ids[3]] {
+          let base = plan.drill(id)
+          let a = base.variant(first.variants?[id])
+          let b = base.variant(second.variants?[id])
+          XCTAssertNotEqual(a.pitches, b.pitches)
+          if base.byEar { XCTAssertNotEqual(a.answers.first, b.answers.first) }
+          for q in [base] + (base.alternatives ?? []) {
+            if instrument == .piano {
+              XCTAssertTrue(q.pitches.allSatisfy { (48...72).contains($0) })
+            } else {
+              XCTAssertTrue(q.notes.allSatisfy { (0...12).contains($0.fret) && (0...5).contains($0.string) })
+            }
+            if q.byEar { XCTAssertEqual(Set(q.answers).count, 3) }
+            else {
+              let source = plan.drill(ids[2]).pitches
+              XCTAssertNotEqual(source, q.pitches)
+              XCTAssertEqual(q.pitches.count, source.count)
+              XCTAssertEqual(Set(zip(q.pitches, source).map(-)).count, 1)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  func testCleanAndTempoGoalsAreIndependent() {
+    var p = PracticeProgress()
+    p.selectedLevel = 3
+    p.clean = Set(p.levelPath)
+    XCTAssertFalse(p.levelReady)
+    for goal in TempoGoal.levels[3] {
+      XCTAssertEqual(p.nextTempo.index, goal.index)
+      var r = TempoRecord()
+      r.best = goal.bpm
+      if p.timing == nil { p.timing = [:] }
+      p.timing?[goal.index] = r
+    }
+    XCTAssertTrue(p.levelReady)
+    p.selectedLevel = 1
+    XCTAssertFalse(p.levelReady)
+  }
+
+  func testAdvancedTempoPrecision() {
+    for pattern in PulsePattern.all {
+      XCTAssertTrue(pattern.slots.allSatisfy { (0..<pattern.size).contains($0) })
+      var score = PulseScore(pattern: pattern, bpm: 200)
+      for slot in pattern.targets { score.strike(score.unit * Double(slot)) }
+      XCTAssertEqual(score.percent, 100)
+      var record = TempoRecord()
+      record.apply(score)
+      record.apply(score)
+      XCTAssertEqual(record.best, 200)
+      XCTAssertEqual(record.next, 200)
+    }
   }
 
   func testSamplesAndRender() {

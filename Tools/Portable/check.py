@@ -19,10 +19,10 @@ for name, plan in data["plans"].items():
     assert len(set(order)) == len(order) == len(plan["chapters"]) * 4
     previous = None
     ids = set()
-    for k in order + [plan["workshop"]]:
+    for position,k in enumerate(order + [plan["workshop"]]):
         lesson = plan["lessons"][k]
         assert lesson["id"] == k and len(lesson["drills"]) == len(lesson["ids"]) == 4
-        assert lesson.get("requires") == (None if k == plan["workshop"] else previous)
+        assert lesson.get("requires") == (None if k == plan["workshop"] or position == 0 or position >= data["levelStarts"][1] else previous)
         previous = k
         if "song" in lesson:
             assert 0 <= lesson["bar"] < songs[lesson["song"]]["bars"]
@@ -36,8 +36,21 @@ for name, plan in data["plans"].items():
                 assert not q.get("together") or len(set(pitches)) == len(pitches)
             if pitches and name != "piano":
                 assert all(0 <= t["string"] <= 5 and 0 <= t["fret"] <= 12 for t in pitches)
+            variants = q.get("alternatives", [])
+            if data["levelStarts"][1] <= position < len(order) and n % 10 in (1, 3):
+                assert variants
+            for alt in variants:
+                if name == "piano":
+                    assert all(48 <= key <= 72 for key in alt["keys"])
+                else:
+                    assert alt["notes"] and all(0 <= t["string"] <= 5 and 0 <= t["fret"] <= 12 for t in alt["notes"])
+                assert len(set(alt["answers"])) == len(q["answers"])
     assert len(sounds[name]) > 10
     print(name, len(order), "lessons + workshop,", len(ids), "drills")
+assert len(data["levels"]) == len(data["levelStarts"]) == 4
+for pattern in data["patterns"]:
+    assert all(0 <= slot < pattern["divisions"] * pattern["beats"] for slot in pattern["slots"])
+    assert len(set(pattern["slots"])) == len(pattern["slots"])
 for song in songs.values():
     assert len(song["bpm"]) == song["bars"]
     for hit in song["hits"]:

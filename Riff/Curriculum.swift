@@ -9,6 +9,11 @@ struct Drill: Encodable {
   var fingers: String?
   var together: Bool?
   var readStaff: Bool?
+  var alternatives: [Drill]?
+  func variant(_ index: Int?) -> Drill {
+    guard let index, index > 0, let alternatives, index <= alternatives.count else { return self }
+    return alternatives[index - 1]
+  }
   var pitches: [Int] { keys ?? notes.map(\.midi) }
   var play: Bool { answers.isEmpty }
   var byEar: Bool { !play && !pitches.isEmpty }

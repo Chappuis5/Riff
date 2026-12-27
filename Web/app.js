@@ -15,7 +15,7 @@ const day = (offset=0) => {
   return [d.getFullYear(), d.getMonth()+1, d.getDate()].join('-');
 };
 const storageKey='riff.web.v2';
-function emptyProfile() { return {done:[],due:[],daily:{},runs:{},goal:20,memory:{},timing:{}} }
+function emptyProfile() { return {level:0,clean:[],done:[],due:[],daily:{},runs:{},goal:20,memory:{},timing:{}} }
 let library={selected:'electric', custom:[],profiles:{}};
 try {
   const saved=localStorage.getItem(storageKey);
@@ -33,6 +33,7 @@ function setInstrument(name) {
   library.selected=name;
   plan=catalog.plans[name];
   db=library.profiles[name]=Object.assign(emptyProfile(),library.profiles[name]||{});
+  if(!Number.isInteger(db.level)||!catalog.levels[db.level])db.level=0;
   D=new Map(plan.lessons.flatMap(l=>l.ids.map((id,i)=>[id,l.drills[i]])));
 }
 if(!library||typeof library!=='object'||Array.isArray(library))library={};
@@ -103,13 +104,20 @@ function sound(midi,delay=0,seconds=.88,level=.58,target=null) {
 }
 const view = $('stage');
 let revealed=false,played=[],scene='path', round, answer, sub=0, order=[], heard=false, hint=false;
-const next = ()=> plan.path.map(i=>plan.lessons[i]).find(l=>!db.done.includes(l.id));
-const startChapter=()=>Math.floor((next()?plan.path.indexOf(next().id):plan.path.length-1)/4);
+const levelStart=()=>catalog.levelStarts[db.level];
+const levelEnd=()=>catalog.levelStarts[db.level+1]??plan.path.length;
+const levelAt=i=>catalog.levelStarts.filter(n=>n<=i).length-1;
+const levelPath=()=>plan.path.slice(levelStart(),levelEnd());
+const next=()=>plan.path.slice(levelStart()).map(i=>plan.lessons[i]).find(l=>!db.done.includes(l.id));
+const startChapter=()=>{
+  const remaining=levelPath().find(id=>!db.done.includes(id));
+  return Math.floor((remaining==null?levelEnd()-1:plan.path.indexOf(remaining))/4);
+};
 let chapter=startChapter();
 const lessonButton = l=>{
   const active = db.done.includes(l.id)||db.runs[l.id]||l.requires==null||db.done.includes(l.requires);
   const done = db.done.includes(l.id);
-  return '<button class="lesson" data-lesson="'+l.id+'" '+(active?'':'disabled')+'><span class="node">'+(done?'✓':plan.path.indexOf(l.id)+1)+'</span><span><strong>'+h(l.title)+'</strong><span class="dim">'+h(l.detail)+'</span></span><span class="go">'+(active?db.runs[l.id]?'Reprendre':done?'Rejouer':'Commencer':'')+'</span></button>';
+  return '<button class="lesson" data-lesson="'+l.id+'" '+(active?'':'disabled')+'><span class="node">'+(db.clean.includes(l.id)?'★':done?'✓':plan.path.indexOf(l.id)-levelStart()+1)+'</span><span><strong>'+h(l.title)+'</strong><span class="dim">'+h(l.detail)+'</span></span><span class="go">'+(active?db.runs[l.id]?'Reprendre':done?'Rejouer':'Commencer':'')+'</span></button>';
 };
 function screen(name){
   stop(); scene=name;
@@ -124,21 +132,49 @@ function home(){
   let streak=0,offset=today?0:-1;
   while(db.daily[day(offset--)]>0) streak++;
   const workshop=plan.lessons[plan.workshop];
+  const track=levelPath(), maxChapter=levelEnd()/4-1, minChapter=levelStart()/4;
+  const levels='<div class="levels" role="group" aria-label="Niveau">'+catalog.levels.map((title,i)=>
+    '<button data-level="'+i+'" aria-pressed="'+(db.level===i)+'">'+h(title)+'</button>').join('')+'</div>';
   const due=db.due.length+scheduled().length;
+  const goals=catalog.tempoGoals[db.level];
+  const pending=goals.filter(g=>(db.timing[g.index]?.best||0)<g.bpm);
+  const target=pending[0]??goals[0];
+  const allClean=track.every(n=>db.clean.includes(n));
+  const tempoText=pending.length?catalog.patterns[target.index].name+' · objectif '+target.bpm+' BPM':
+    allClean?'Niveau validé ★':'Tempos cibles atteints';
   const known=Object.values(db.memory).filter(x=>x.stage>=2).length;
-  view.innerHTML = '<div class="grid"><section class="scene box"><div class="row"><label>Mon parcours</label><span class="dim">'+db.done.filter(n=>plan.path.includes(n)).length+' / '+plan.path.length+' leçons</span></div>'+
-    '<div class="row"><h1>'+h(plan.chapters[chapter])+'</h1><div><button id="prev" aria-label="Chapitre précédent" '+(chapter?'':'disabled')+'>‹</button> '+(chapter+1)+' / 4 <button id="next" aria-label="Chapitre suivant" '+(chapter===plan.chapters.length-1?'disabled':'')+'>›</button></div></div>'+
+  view.innerHTML = '<div class="grid"><section class="scene box"><div class="row"><label>Mon parcours</label><span class="dim">'+track.filter(n=>db.done.includes(n)).length+' / '+track.length+' leçons · ★ '+track.filter(n=>db.clean.includes(n)).length+' sans aide ni erreur</span></div>'+levels+
+    '<div class="row"><h1>'+h(plan.chapters[chapter])+'</h1><div><button id="prev" aria-label="Chapitre précédent" '+(chapter>minChapter?'':'disabled')+'>‹</button> '+(chapter+1-minChapter)+' / '+(maxChapter+1-minChapter)+' <button id="next" aria-label="Chapitre suivant" '+(chapter>=maxChapter?'disabled':'')+'>›</button></div></div>'+
     '<div>'+plan.path.slice(chapter*4,chapter*4+4).map(id=>lessonButton(plan.lessons[id])).join('')+'</div><small>4 exercices par leçon · +'+catalog.newXP+' XP à la première réussite</small>'+
+    '<details class="routine"><summary>Valider ce niveau</summary><p>Gagne une étoile par leçon en la terminant sans aide ni erreur. Valide aussi chaque tempo deux fois de suite.'+(db.level?' À chaque nouvelle séance, les intervalles et les transpositions changent.':'')+'</p>'+goals.map(g=>'<small>'+((db.timing[g.index]?.best||0)>=g.bpm?'✓ ':'• ')+h(catalog.patterns[g.index].name)+' · '+g.bpm+' BPM · '+catalog.patterns[g.index].required+' %</small>').join('')+'</details>'+
     '<details class="routine"><summary>Ma séance de 10 min</summary><p>2 min · '+(due?'Révise tes rappels du jour.':'Échauffe-toi avec l’atelier.')+'<br>3 min · Travaille la prochaine leçon lentement.<br>2 min · Cherche deux passages réguliers au défi rythme.<br>3 min · Isole une mesure à 60 % dans Morceaux.</p><small>Un acquis correspond à deux rappels espacés réussis sans aide.</small></details></section>'+
     '<aside><section class="box"><div class="row"><h2>Objectif du jour</h2><select aria-label="Objectif du jour" id="goal">'+catalog.goals.map(x=>'<option value="'+x+'" '+(x===db.goal?'selected':'')+'>'+x+' XP</option>').join('')+'</select></div><h1 class="accent">'+today+' / '+db.goal+' XP</h1><div class="bar"><i style="width:'+Math.min(100,today/db.goal*100)+'%"></i></div><div class="row"><b class="orange">'+streak+' jour'+(streak===1?'':'s')+' de suite</b><strong>'+xp+' XP</strong></div></section>'+
     '<section class="box"><label>Atelier</label><h2>'+h(workshop.title)+'</h2><p>'+h(workshop.detail)+'</p><button class="warm" data-lesson="'+workshop.id+'">'+(db.done.includes(workshop.id)?'Rejouer':'Pratiquer')+'</button></section>'+
-    '<button id="pulse">Défi rythme · Métronome</button>'+
+    '<button id="pulse">Défi rythme · Métronome<small>'+h(tempoText)+'</small></button>'+
     '<section class="box"><h2>Mémoire · '+known+' acquis</h2><p>'+(due?due+' à revoir · erreurs et rappels du jour':'Retrouve les notes sans les indications.')+'</p><button data-lesson="-1" '+(db.done.length||db.due.length?'':'disabled')+'>Réviser · +'+catalog.reviewXP+' XP</button></section></aside></div>';
-  $('pulse').onclick=()=>rhythm(0);
+  view.querySelectorAll('[data-level]').forEach(b=>b.onclick=()=>{
+    db.level=Number(b.dataset.level);chapter=startChapter();save();home();
+  });
+  $('pulse').onclick=()=>rhythm(target.index);
   $('prev').onclick=()=>{chapter--;home()};
   $('next').onclick=()=>{chapter++;home()};
   $('goal').onchange=e=>{db.goal=Number(e.target.value);save();home()};
   document.querySelectorAll('[data-lesson]').forEach(b=>b.onclick=()=>begin(Number(b.dataset.lesson)));
+}
+function newRun(id,ids){
+  const variants={};
+  db.lastVariants??={};
+  for(const key of ids){
+    const n=D.get(key).alternatives?.length;
+    if(!n)continue;
+    const pool=Array.from({length:n+1},(_,i)=>i).filter(i=>i!==db.lastVariants[key]);
+    variants[key]=db.lastVariants[key]=pool[Math.floor(Math.random()*pool.length)];
+  }
+  return {id,ids,misses:[],size:ids.length,variants};
+}
+function currentDrill(){
+  const key=round.ids[0],base=D.get(key);
+  return base.alternatives?.[(round.variants?.[key]??0)-1]??base;
 }
 function begin(id) {
   const l = plan.lessons[id];
@@ -146,13 +182,17 @@ function begin(id) {
   const urgent=[...randomize(db.due),...scheduled()];
   const ids=l?l.ids.slice():urgent.concat(randomize(db.done.flatMap(i=>plan.lessons[i].ids).filter(n=>!urgent.includes(n)))).slice(0,4);
   if (!ids.length) return;
-  round=db.runs[id]||{id,ids,misses:[],size:ids.length};
-  if(plan.path.includes(id)) chapter=Math.floor(plan.path.indexOf(id)/4);
+  round=db.runs[id]||newRun(id,ids);
+  if(plan.path.includes(id)){
+    db.level=levelAt(plan.path.indexOf(id));
+    chapter=Math.floor(plan.path.indexOf(id)/4);
+  }
+  db.runs[id]=round;save();
   screen('lesson'); prepare();
 }
 function prepare(){
   answer=null; revealed=false; played=[]; sub=0; heard=false; hint=false;
-  order=randomize(D.get(round.ids[0]).answers);
+  order=randomize(currentDrill().answers);
   exercise();
 }
 const at = n=>catalog.tuning[n.string]+n.fret;
@@ -172,17 +212,20 @@ function enableNeck(pick){
   });
 }
 function exercise(){
-  const id=round.ids[0], q=D.get(id), play=!q.answers.length, listening=!play&&(q.keys??q.notes).length>0;
+  const id=round.ids[0], q=currentDrill(), play=!q.answers.length, listening=!play&&(q.keys??q.notes).length>0;
   const done=round.size-round.ids.length+Number(answer?.correct||0);
-  const note=q.notes[sub],covered=play&&round.id===-1&&!revealed&&!answer;
+  const note=q.notes[sub],covered=play&&(round.id===-1||
+    (plan.path.indexOf(round.id)>=catalog.levelStarts[1]&&id===plan.lessons[round.id]?.ids.at(-1)))&&!revealed&&!answer;
   const hidden=covered||q.readStaff&&!revealed&&!answer;
   let out='<div class="row headline"><button class="flat" id="exit">‹ Mon parcours</button><b>'+h(plan.lessons[round.id]?.title||'Révision')+'</b><strong class="accent">'+done+' / '+round.size+'</strong></div>'+
     '<section class="box stage"><label>'+(play?'À toi de jouer':listening?'À l’oreille':'Repères')+'</label><h1>'+h(covered?'Écoute, puis rejoue de mémoire':q.title)+'</h1>';
+  if(play&&!piano()&&!covered&&!answer&&plan.path.indexOf(round.id)>=catalog.levelStarts[1])
+    out+='<p class="technique">'+h(q.tip)+'</p>';
   if(!piano()&&q.notes.length) out+='<div class="row left"><button class="primary" id="example">'+(heard?'Réécouter':'Écouter')+'</button>'+
     (play?'<div class="steps">'+q.notes.map((n,i)=>'<span class="'+(i===sub?'now':i<sub?'pos':'')+'">'+(covered&&i>=sub?'?':catalog.labels[n.string]+n.fret)+'</span>').join('')+'</div>':'<p>Écoute les notes avant de répondre.</p>')+'</div>';
   if(piano()&&q.keys) out+=pianoDrill(q,hidden,covered);
   if(play && !piano()){
-    out+='<div class="row"><b class="accent">'+(covered?'Retrouve la phrase':note?label(note):'Phrase terminée')+'</b>'+(answer?'':'<button id="hint" class="flat">'+(hint?'Masquer l’aide':'Montrer la case')+'</button>')+'</div>'+
+    out+='<div class="row"><b class="accent">'+(covered?'Retrouve la phrase':note?label(note):'Phrase terminée')+'</b>'+(answer?'':'<button id="hint" class="flat">'+(hint?'Masquer l’aide':covered?'Voir les notes':'Montrer la case')+'</button>')+'</div>'+
       neck(answer?.correct?[q.notes.at(-1)]:answer||hint?[note]:[],!!answer)+'<small>Joue les positions dans l’ordre. Le 0 correspond à la corde à vide, tout à gauche.</small>';
   } else if(!play){
     out+='<div class="choices">'+order.map((a,i)=>'<button data-answer="'+i+'" '+(answer||listening&&!heard?'disabled':'')+' class="'+(answer&&a===q.answers[0]?'correct':answer?.value===a?'bad':'')+'">'+h(a)+'</button>').join('')+'</div>';
@@ -250,12 +293,13 @@ function advance(){
   if(round.ids.length){db.runs[round.id]=round;save();prepare();return}
   const first=round.id>=0&&!db.done.includes(round.id), gain=first?catalog.newXP:catalog.reviewXP;
   if(first)db.done.push(round.id);
+  if(round.id>=0&&!round.misses.length&&!round.helped?.length&&!db.clean.includes(round.id))db.clean.push(round.id);
   const today=day();
   db.daily[today]=(db.daily[today]||0)+gain;
   delete db.runs[round.id];save();
   scene='finish';
   const l=plan.lessons[round.id];
-  view.innerHTML='<section class="box scene finish"><label>Bravo</label><h1>'+(l?'Leçon':'Révision')+' terminée !</h1><h1 class="accent">+'+gain+' XP</h1><p>'+Math.max(0,round.size-new Set(round.misses.concat(round.helped||[])).size)+' / '+round.size+' sans aide ni erreur</p><div class="row"><button id="exit">Mon parcours</button>'+(l?.song?'<button id="goSong">Ouvrir le morceau</button>':'')+(next()?'<button class="primary" id="again">Leçon suivante</button>':'')+'</div></section>';
+  view.innerHTML='<section class="box scene finish"><label>Bravo</label><h1>'+(l?'Leçon':'Révision')+' terminée !</h1><h1 class="accent">+'+gain+' XP</h1><p>'+Math.max(0,round.size-new Set(round.misses.concat(round.helped||[])).size)+' / '+round.size+' sans aide ni erreur</p><div class="row"><button id="exit">Mon parcours</button>'+(l?.song?'<button id="goSong">Ouvrir le morceau</button>':'')+(next()?'<button class="primary" id="again">'+(levelPath().includes(next().id)?'Leçon suivante':'Niveau suivant')+'</button>':'')+'</div></section>';
   $('exit').onclick=()=>{chapter=startChapter();home()};
   if($('again'))$('again').onclick=()=>begin(next().id);
   if($('goSong'))$('goSong').onclick=()=>{songIndex=catalog.songs.findIndex(s=>s.id===l.song);bar=l.bar;songs()};

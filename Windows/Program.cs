@@ -80,6 +80,16 @@ namespace Riff {
                                     select.value = id;
                                     select.dispatchEvent(new Event('change'));
                                     if (!document.querySelector('#stage button') || !localStorage.getItem('riff.web.v2')) return false;
+                                    const expert = document.querySelectorAll('[data-level]')[3];
+                                    expert.click();
+                                    const selected = document.querySelector('[data-level][aria-pressed=true]');
+                                    if (selected?.dataset.level !== '3') return false;
+                                    const lessons = document.querySelectorAll('button.lesson:not(:disabled)');
+                                    if (lessons.length !== 4) return false;
+                                    lessons[0].click();
+                                    if (!document.getElementById('example') || !document.querySelector('#stage h1')) return false;
+                                    document.getElementById('path').click();
+                                    if (document.querySelector('[data-level][aria-pressed=true]')?.dataset.level !== '3') return false;
                                     document.getElementById('songs').click();
                                     if (!document.getElementById('song') || !document.querySelector(id === 'piano' ? '[data-pitch]' : '.tick')) return false;
                                     document.getElementById('path').click();

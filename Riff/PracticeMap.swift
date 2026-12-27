@@ -60,16 +60,20 @@ private struct PracticeMap: View {
   @State private var showRoutine = false
   var plan: StudyPlan { course.plan }
   var stats: PracticeProgress { course.progress }
-  var accent: Color { [Color.mintTone, Color.peach, Color(0xB5A1FF)][course.chapter] }
+  var accent: Color { [Color.mintTone, Color.peach, Color(0xB5A1FF), Color(0xF5C466)][stats.level] }
+  var span: Range<Int> { plan.range(stats.level) }
   var body: some View {
     HStack(spacing: 18) {
       VStack(alignment: .leading, spacing: 0) {
         HStack {
-          Text("PARCOURS · " + course.instrument.name.uppercased()).font(.label(12, .bold))
-            .tracking(1.6).foregroundStyle(accent)
+          Picker("Niveau", selection: Binding(get: { stats.level }, set: course.selectLevel)) {
+            ForEach(StudyPlan.levelNames.indices, id: \.self) { i in
+              Text(StudyPlan.levelNames[i]).tag(i)
+            }
+          }.pickerStyle(.menu).frame(width: 223)
           Spacer()
           Text(
-            "\(plan.path.filter(stats.completed.contains).count) / \(plan.path.count) leçons"
+            "\(stats.levelPath.filter(stats.completed.contains).count) / \(span.count) leçons  ·  \(stats.cleanCount) sans aide ni erreur"
           ).font(.label(13, .semibold)).foregroundStyle(Color.dim)
         }
         HStack(alignment: .center) {
@@ -81,15 +85,15 @@ private struct PracticeMap: View {
           ToolButton(icon: "chevron.left", text: "Chapitre précédent", size: 14, width: 28) {
             course.chapter -= 1
           }
-          .disabled(course.chapter == 0)
-          Text("\(course.chapter + 1) / \(plan.chapters.count)").font(.digits(13, .semibold))
+          .disabled(course.chapter == span.lowerBound / 4)
+          Text("\(course.chapter + 1 - span.lowerBound / 4) / \(span.count / 4)").font(.digits(13, .semibold))
           ToolButton(icon: "chevron.right", text: "Chapitre suivant", size: 14, width: 28) {
             course.chapter += 1
           }
-          .disabled(course.chapter == plan.chapters.count - 1)
+          .disabled(course.chapter == span.upperBound / 4 - 1)
         }.padding(.top, 7)
         HStack(spacing: 5) {
-          ForEach(0..<plan.path.count, id: \.self) { i in
+          ForEach(span, id: \.self) { i in
             Capsule().fill(
               stats.completed.contains(plan.path[i])
                 ? Color.mintTone
@@ -146,11 +150,13 @@ private struct PracticeMap: View {
           course.instrument.symbol, "Atelier · " + course.instrument.name,
           plan.lessons[workshop].detail, Color.peach, stats.completed.contains(workshop)
         ) { course.begin(workshop) }
-        let best = stats.timing?.values.map(\.best).max() ?? 0
+        let goal = stats.nextTempo
+        let tempoDetail = stats.remainingTempos.isEmpty
+          ? "Tempos cibles atteints"
+          : "\(PulsePattern.all[goal.index].name) · objectif \(goal.bpm) BPM"
         shortcut(
-          "metronome", "Défi rythme",
-          best > 0 ? "Meilleur tempo · \(best) BPM" : "Deux mesures au métronome", Color(0xB9AAFF),
-          false
+          "metronome", stats.levelReady ? "Niveau validé" : "Défi rythme",
+          tempoDetail, Color(0xB9AAFF), stats.remainingTempos.isEmpty
         ) {
           course.tempoOpen = true
         }
@@ -256,12 +262,12 @@ private struct PracticeMap: View {
           }
           Circle().fill(dot.opacity(0.5)).offset(y: 5)
           Circle().fill(dot)
-          Image(systemName: completed ? "checkmark" : item.icon)
+          Image(systemName: stats.clean?.contains(id) == true ? "star.fill" : completed ? "checkmark" : item.icon)
             .font(.system(size: 23, weight: .semibold)).foregroundStyle(active ? Color.base : .dim)
         }.frame(width: 58, height: 58)
           .offset(x: index % 2 == 0 ? -19 : 20).frame(width: 120)
         VStack(alignment: .leading, spacing: 5) {
-          Text("LEÇON \(index+1)" + (saved.map { "  ·  \($0.solved)/\($0.size)" } ?? ""))
+          Text("LEÇON \(index+1-span.lowerBound)" + (saved.map { "  ·  \($0.solved)/\($0.size)" } ?? ""))
             .font(.digits(11, .semibold)).tracking(1).foregroundStyle(active ? accent : .dim)
           Text(item.title).font(.label(18, .bold)).foregroundStyle(
             active ? Color.ink : Color(0xC6C6D0)

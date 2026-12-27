@@ -30,8 +30,16 @@ final class Practice {
   var tempoOpen = false
   var instrument: StudyInstrument { progress.instrument ?? .electric }
   var plan: StudyPlan { instrument.plan }
-  var current: Drill? { run?.pending.first.map(plan.drill) }
-  var memoryTrial: Bool { run?.lesson == -1 && current?.play == true }
+  var current: Drill? {
+    guard let run, let id = run.pending.first else { return nil }
+    return plan.drill(id).variant(run.variants?[id])
+  }
+  var memoryTrial: Bool {
+    guard let run, current?.play == true else { return false }
+    if run.lesson == -1 { return true }
+    guard let i = plan.path.firstIndex(of: run.lesson), plan.level(at: i) > 0 else { return false }
+    return run.pending.first == plan.ids(run.lesson).last
+  }
   var covered: Bool { memoryTrial && !revealed && feedback == nil }
   var target: Tone? {
     guard let q = current, q.play, q.notes.indices.contains(position) else { return nil }
@@ -81,7 +89,15 @@ final class Practice {
     showNextChapter()
   }
   func showNextChapter() {
-    chapter = (progress.next.flatMap { plan.path.firstIndex(of: $0) } ?? (plan.path.count - 1)) / 4
+    let range = plan.range(progress.level)
+    chapter = (range.first { !progress.completed.contains(plan.path[$0]) } ?? (range.upperBound - 1)) / 4
+  }
+  func selectLevel(_ level: Int) {
+    guard StudyPlan.levelNames.indices.contains(level) else { return }
+    leave()
+    progress.selectedLevel = level
+    showNextChapter()
+    persist()
   }
   private func persist() {
     if let data = try? JSONEncoder().encode(progress) {
@@ -115,12 +131,17 @@ final class Practice {
   func begin(_ lesson: Int, on date: Date = .now) {
     guard lesson == -1 || progress.unlocked(lesson) else { return }
     let ids = lesson == -1 ? progress.review(on: date) : plan.ids(lesson)
-    let next = progress.saved[lesson] ?? LessonRun(lesson: lesson, ids: ids)
+    let next = progress.saved[lesson] ?? progress.newRun(lesson, ids: ids)
     guard next.valid(in: plan) else { return }
     stopSound()
     result = nil
     run = next
-    if let i = plan.path.firstIndex(of: lesson) { chapter = i / 4 }
+    if let i = plan.path.firstIndex(of: lesson) {
+      chapter = i / 4
+      progress.selectedLevel = plan.level(at: i)
+    }
+    progress.saved[lesson] = next
+    persist()
     tempoOpen = false
     prepare()
   }
