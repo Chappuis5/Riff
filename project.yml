@@ -1,0 +1,51 @@
+name: Riff
+options:
+  bundleIdPrefix: fr.atelier
+  deploymentTarget:
+    macOS: '15.0'
+  developmentLanguage: fr
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    CODE_SIGN_IDENTITY: '-'
+    CODE_SIGN_STYLE: Manual
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: '2.2'
+    CURRENT_PROJECT_VERSION: 12
+    GENERATE_INFOPLIST_FILE: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+targets:
+  Riff:
+    type: application
+    platform: macOS
+    sources: [Riff]
+    info:
+      path: Riff/Info.plist
+      properties:
+        CFBundleIconFile: Riff.icns
+        CFBundleDisplayName: Riff
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.atelier.RiffPublic
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.music
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Riff reconnaît les notes de ta guitare ou de ton piano sur ce Mac pour te guider et t’aider à t’accorder. Aucun son n’est enregistré.
+        INFOPLIST_KEY_CFBundleIconFile: Riff
+        CODE_SIGN_ENTITLEMENTS: Riff/Riff.entitlements
+  RiffTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: Riff
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.atelier.RiffPublicTests
+schemes:
+  Riff:
+    build:
+      targets:
+        Riff: all
+    test:
+      targets: [RiffTests]

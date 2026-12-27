@@ -1,0 +1,14 @@
+{
+  "format": "riff.v1",
+  "title": "Balade sur la corde de la",
+  "artist": "Riff",
+  "tempo": 80,
+  "bars": 1,
+  "hits": [
+    { "tick": 0, "tone": { "string": 4, "fret": 0 }, "slide": false },
+    { "tick": 2, "tone": { "string": 4, "fret": 3 }, "slide": false },
+    { "tick": 3, "tone": { "string": 4, "fret": 5 }, "slide": true },
+    { "tick": 4, "tone": { "string": 4, "fret": 3 }, "slide": false },
+    { "tick": 6, "tone": { "string": 4, "fret": 0 }, "slide": false }
+  ]
+}
