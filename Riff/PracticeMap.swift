@@ -288,7 +288,7 @@ private struct PracticeMap: View {
         }
       }.contentShape(Rectangle()).padding(.trailing, 5)
     }.buttonStyle(Press(radius: 14, hover: 0.045, disabledOpacity: 1)).disabled(!active)
-      .accessibilityLabel("Leçon \(index+1), \(item.title), \(active ? text : "verrouillée")")
+      .accessibilityLabel("Leçon \(index+1-span.lowerBound), \(item.title), \(active ? text : "verrouillée")")
       .help(active ? item.detail : "Termine la leçon \(index) pour débloquer celle-ci.")
   }
 

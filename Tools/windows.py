@@ -21,7 +21,10 @@ for task in ('package', 'check'):
 run('dotnet', 'restore', project, '--locked-mode')
 run('dotnet', 'build', project, '-c', 'Release', '--no-restore')
 version = ET.parse(project).findtext('PropertyGroup/Version')
-(dist / 'VERSION').write_text(version + '\n', encoding='ascii')
+# Bash reads this value on the release runner. Never append a Windows CRLF to the tag.
+if len(version.split('.')) != 3 or not all(n.isdecimal() for n in version.split('.')):
+    raise ValueError(f'Invalid release version {version!r}')
+(dist / 'VERSION').write_bytes(version.encode('ascii'))
 out = root / 'Windows/bin/Release/net48'
 files = ['Riff.exe', 'Riff.exe.config', 'Microsoft.Web.WebView2.Core.dll',
          'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',
