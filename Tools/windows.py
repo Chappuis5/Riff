@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import zipfile
+import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
@@ -19,6 +20,8 @@ for task in ('package', 'check'):
     run(sys.executable, 'Tools/Portable/' + task + '.py')
 run('dotnet', 'restore', project, '--locked-mode')
 run('dotnet', 'build', project, '-c', 'Release', '--no-restore')
+version = ET.parse(project).findtext('PropertyGroup/Version')
+(dist / 'VERSION').write_text(version + '\n', encoding='ascii')
 out = root / 'Windows/bin/Release/net48'
 files = ['Riff.exe', 'Riff.exe.config', 'Microsoft.Web.WebView2.Core.dll',
          'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll',

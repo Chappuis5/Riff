@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publier la version testée depuis main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,14 +19,14 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
       - name: Préparer NSIS et WebView2
@@ -54,22 +59,23 @@ jobs:
           $install = "$env:LOCALAPPDATA\Programs\Riff"
           Confirm-Riff "$install\Riff.exe" '--self-test'
           Confirm-Riff "$install\Uninstall.exe" '/S'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Riff-Windows
           path: |
             dist/Riff-Setup-Windows-x64.exe
             dist/Riff-Portable-Windows-x64.zip
             dist/SHA256SUMS.txt
+            dist/VERSION
             dist/index.html
   release:
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    if: (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish)
     needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: Riff-Windows
       - name: Publier les fichiers vérifiés
@@ -77,7 +83,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Riff $GITHUB_REF_NAME" \
+          version="$GITHUB_REF_NAME"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then version="v$(cat VERSION)"; fi
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Riff $version" \
             --notes "Windows 10 et 11 x64. Choisis l’installateur ou extrais tout le ZIP portable. L’application est non signée. Le fichier index.html fonctionne hors connexion." \
             Riff-Setup-Windows-x64.exe Riff-Portable-Windows-x64.zip index.html SHA256SUMS.txt

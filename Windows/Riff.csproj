@@ -4,6 +4,8 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Riff</AssemblyName>
     <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
     <LangVersion>latest</LangVersion>
     <ApplicationIcon>Riff.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
